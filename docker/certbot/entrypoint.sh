@@ -18,6 +18,19 @@ MODE="${1:-issue}"
 CERT_NAME="${CERTBOT_CERT_NAME:-app}"
 LIVE_DIR="/etc/letsencrypt/live/${CERT_NAME}"
 
+# certbot-dns-cloudflare has no env-var support: it reads the token from an
+# INI file passed via --dns-cloudflare-credentials. Write it container-local
+# (0600, in /tmp so it never lands in the shared cert volume). "certbot
+# renew" re-reads this exact path (recorded in the renewal config at
+# issuance), so the file must exist in both modes — recreate on start.
+if [ -z "${CF_DNS_API_TOKEN:-}" ]; then
+    echo "[certbot] ERROR: CF_DNS_API_TOKEN is not set. Create a Cloudflare API" >&2
+    echo "          token (Zone / DNS / Edit + Zone / Zone / Read) and set it in .env" >&2
+    exit 1
+fi
+umask 077
+printf 'dns_cloudflare_api_token = %s\n' "$CF_DNS_API_TOKEN" > /tmp/cloudflare.ini
+
 if [ "$MODE" = "renew" ]; then
     echo "[certbot] renewal loop started (cert: ${CERT_NAME}, every 12h)"
     while true; do
@@ -34,11 +47,6 @@ if [ -f "${LIVE_DIR}/fullchain.pem" ]; then
     exit 0
 fi
 
-if [ -z "${CF_DNS_API_TOKEN:-}" ]; then
-    echo "[certbot] ERROR: CF_DNS_API_TOKEN is not set. Create a Cloudflare API" >&2
-    echo "          token (Zone / DNS / Edit + Zone / Zone / Read) and set it in .env" >&2
-    exit 1
-fi
 if [ -z "${CERTBOT_DOMAINS:-}" ]; then
     echo "[certbot] ERROR: CERTBOT_DOMAINS is not set (comma-separated," >&2
     echo "          wildcards allowed, e.g. example.com,*.example.com)" >&2
@@ -66,6 +74,7 @@ exec certbot certonly \
     --cert-name "$CERT_NAME" \
     "$@" \
     --dns-cloudflare \
+    --dns-cloudflare-credentials /tmp/cloudflare.ini \
     --dns-cloudflare-propagation-seconds 30 \
     --key-type ecdsa --elliptic-curve secp256r1 \
     $EMAIL_ARGS
