@@ -217,6 +217,27 @@ docker compose -f docker-compose-prod.yaml exec certbot-renew certbot renew --fo
 > `docker volume rm <project>_certbot-data` for a clean slate) and restart
 > the stack.
 
+### Updating the Production Stack
+
+```bash
+git pull
+docker compose -f docker-compose-prod.yaml up -d --wait --build
+```
+
+If an update changes `nginx/default.conf.template`, also force-recreate the
+proxy containers afterwards:
+
+```bash
+docker compose -f docker-compose-prod.yaml up -d --force-recreate nginx certbot-renew
+```
+
+Reason: the template is a **single-file bind mount**, and `git pull` replaces
+files in place (new inode) — the running container keeps seeing the old file,
+so a plain `restart`/`reload` would keep rendering the stale template.
+Recreate `certbot-renew` together with `nginx` so it rejoins the new PID
+namespace its deploy hook signals (`kill -HUP 1`); left attached to the old
+namespace, certificate renewals would silently stop reloading nginx.
+
 ### Production Configuration
 
 The production Dockerfile includes:
