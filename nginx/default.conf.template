@@ -74,10 +74,15 @@ server {
     ssl_session_timeout 1d;
     ssl_session_tickets off;
 
-    # OCSP stapling (degrades gracefully if the fetch fails).
-    ssl_stapling on;
-    ssl_stapling_verify on;
-    resolver 1.1.1.1 8.8.8.8 valid=300s;
+    # OCSP stapling — intentionally disabled. Let's Encrypt ended OCSP
+    # support (May 2025: OCSP URLs dropped from certificates; Aug 2025:
+    # responders shut down — revocation is CRL-only now), so LE certificates
+    # carry no OCSP responder URL and "ssl_stapling on" would only log
+    # "ssl_stapling ignored" on every start. Re-enable if a future CA/cert
+    # ever carries an OCSP URL again.
+    # ssl_stapling on;
+    # ssl_stapling_verify on;
+    # resolver 1.1.1.1 8.8.8.8 valid=300s;
 
     # Optional hardening — enable once you are sure every hostname served
     # here is permanently HTTPS (pins browsers to this certificate):
