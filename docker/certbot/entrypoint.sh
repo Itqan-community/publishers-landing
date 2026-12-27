@@ -51,9 +51,12 @@ for d in $(echo "$CERTBOT_DOMAINS" | tr ',' ' '); do
     [ -n "$d" ] && set -- "$@" -d "$d"
 done
 
-EMAIL_ARGS="--register-unsafely-without-email"
+# Non-interactive registration needs an explicit ToS agreement. Without a
+# configured email, register unsafely without one (expiry notices then go
+# nowhere, but the 12h renewal loop keeps the certificate fresh anyway).
+EMAIL_ARGS="--agree-tos --register-unsafely-without-email"
 if [ -n "${CERTBOT_EMAIL:-}" ]; then
-    EMAIL_ARGS="--email ${CERTBOT_EMAIL} --agree-tos"
+    EMAIL_ARGS="--agree-tos --email ${CERTBOT_EMAIL}"
 fi
 
 echo "[certbot] requesting certificate '${CERT_NAME}' via DNS-01: $CERTBOT_DOMAINS"
