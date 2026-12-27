@@ -64,5 +64,5 @@ exec certbot certonly \
     "$@" \
     --dns-cloudflare \
     --dns-cloudflare-propagation-seconds 30 \
-    --key-type ecdsa --ecdsa-curve P-256 \
+    --key-type ecdsa --elliptic-curve secp256r1 \
     $EMAIL_ARGS
