@@ -9,7 +9,8 @@ The project includes:
 - **Dockerfile**: Production-ready Docker configuration with multi-stage build
 - **Dockerfile.dev**: Development-specific Docker configuration with hot reload
 - **docker-compose-dev.yaml**: Development environment orchestration
-- **docker-compose-prod.yaml**: Production environment orchestration
+- **docker-compose-prod.yaml**: Production environment orchestration (app + nginx reverse proxy)
+- **nginx/default.conf.template**: Nginx site config template (rendered with the configurable server name at container start)
 - **.dockerignore**: Optimized build context to exclude unnecessary files
 
 ## Development Setup
@@ -76,34 +77,145 @@ docker run -p 3000:3000 --name publishers-landing publishers-landing:latest
 
 ### Using Docker Compose for Production
 
-1. **Add environment variables** in [`docker-compose-prod.yaml`](docker-compose-prod.yaml:1):
+The production compose runs four services:
 
-Open [`docker-compose-prod.yaml`](docker-compose-prod.yaml:1) and add your production environment variables:
+- **app** – the Next.js standalone server (internal only, port 3000, no host port published)
+- **nginx** – reverse proxy and the only public entrypoint (ports 80/443; HTTP redirects to HTTPS)
+- **certbot** – one-shot Let's Encrypt issuance via DNS-01 (Cloudflare API); nginx waits for it
+- **certbot-renew** – renews every 12h and reloads nginx gracefully
 
-```yaml
-environment:
-  - NODE_ENV=production
-  - NEXT_TELEMETRY_DISABLED=1
-  - YOUR_ENV_VAR=value # Add your specific environment variables
+Add your app's production environment variables to the root `.env` file
+(passed into the container via `env_file`; explicit `environment:` entries in
+the compose file take precedence).
+
+#### Configuring the server name (multi-tenant)
+
+Tenant resolution happens in the app: `middleware.ts` reads the request's **Host header**
+and maps it to a tenant via `config/tenants.json`. Nginx therefore forwards the original
+`Host` untouched (`proxy_set_header Host $host;`) so tenant switching keeps working
+behind the proxy.
+
+The `server_name` nginx answers on is configurable through the `NGINX_SERVER_NAME`
+environment variable, read from the `.env` file next to the compose file (or your shell):
+
+```bash
+# .env  (gitignored)
+# "_" (default) accepts ANY hostname — recommended: the app decides the tenant
+# from the Host header, so one container can serve all tenants.
+NGINX_SERVER_NAME=_
+
+# Or pin a single domain / space-separated list for a dedicated instance:
+# NGINX_SERVER_NAME=tahbeer.net
+
+# Host port nginx publishes (container port stays 80)
+# NGINX_HTTP_PORT=80
+
+# --- TLS (certbot, DNS-01 via Cloudflare) ---
+# Cloudflare API token (Account token recommended — see TLS section):
+# Zone / DNS / Edit + Zone / Zone / Read, scoped to your zones (required)
+CF_DNS_API_TOKEN=your-cloudflare-api-token
+# Domains for the certificate, comma-separated, wildcards allowed
+CERTBOT_DOMAINS=tahbeer.net,*.tahbeer.net
+# Optional Let's Encrypt account email
+# CERTBOT_EMAIL=ops@example.com
+# Host port nginx publishes for HTTPS (container port stays 443)
+# NGINX_HTTPS_PORT=443
 ```
 
-2. **Start the production container:**
+The template [`nginx/default.conf.template`](nginx/default.conf.template) is rendered by
+the nginx image entrypoint at container start (envsubst) into
+`/etc/nginx/conf.d/default.conf`. After changing `NGINX_SERVER_NAME`, recreate the
+proxy: `docker compose -f docker-compose-prod.yaml up -d nginx`.
+
+#### Start / stop
+
+1. **Start the production stack:**
 
 ```bash
 docker compose -f docker-compose-prod.yaml up -d
 ```
 
+2. **Verify** (the app container has no published port, so go through nginx):
+
+```bash
+# HTTP now redirects to HTTPS (only /nginx-health stays on port 80)
+curl -i http://localhost/                          # → 301 https://...
+curl http://localhost/nginx-health                 # → healthy
+
+# Tenant switching happens via the Host header (middleware.ts + config/tenants.json).
+# Locally the certificate won't match "localhost", hence -k; on the real
+# domain drop it:
+curl -k -H "Host: tahbeer.net" https://localhost/     # → tahbeer tenant
+curl -k -H "Host: qhc.itqan.dev" https://localhost/   # → saudi-center tenant
+```
+
 3. **View logs:**
 
 ```bash
-docker compose -f docker-compose-prod.yaml logs -f app
+docker compose -f docker-compose-prod.yaml logs -f app nginx
 ```
 
-5. **Stop the production container:**
+4. **Stop the production stack:**
 
 ```bash
 docker compose -f docker-compose-prod.yaml down
 ```
+
+#### TLS certificates (certbot + Cloudflare DNS-01)
+
+HTTPS is handled by two extra services in the compose file, using
+[certbot](https://certbot.eff.org/) with the Cloudflare DNS-01 plugin
+(custom image: [`docker/certbot/Dockerfile`](docker/certbot/Dockerfile),
+pinned to the latest certbot release):
+
+- **`certbot`** — one-shot issuance. Requests a certificate via DNS-01
+  (creates `_acme-challenge` TXT records through the Cloudflare API — no
+  inbound port needed, works with the Cloudflare proxy enabled) and exits.
+  It is idempotent: if the certificate already exists it exits 0, and nginx
+  waits for it (`service_completed_successfully`) before starting.
+- **`certbot-renew`** — runs `certbot renew` every 12 hours. After a
+  successful renewal its deploy hook sends `SIGHUP` to nginx (the containers
+  share a PID namespace), so nginx picks up the new certificate with zero
+  downtime.
+
+Required `.env` entries (see [`env.example`](env.example)):
+
+```bash
+CF_DNS_API_TOKEN=...        # Cloudflare API token. Use an Account API token
+                            # (Manage Account -> API Tokens) for a server
+                            # service: it is not tied to a person and keeps
+                            # working after staff changes (Superadmin can
+                            # create it; a zone-scoped user token also works).
+                            # Permissions: Zone / DNS / Edit + Zone / Zone /
+                            # Read; Zone Resources limited to your zone(s).
+CERTBOT_DOMAINS=...         # e.g. tahbeer.net,*.tahbeer.net (list every tenant domain,
+                            # or use a wildcard per zone — nginx serves this cert for all)
+# CERTBOT_EMAIL=...         # optional Let's Encrypt account email
+# CERTBOT_CERT_NAME=app     # cert directory name; nginx reads the same variable
+# NGINX_HTTPS_PORT=443
+```
+
+Useful commands:
+
+```bash
+# Inspect issuance / renewal activity
+docker compose -f docker-compose-prod.yaml logs certbot certbot-renew
+
+# Check expiry of the installed certificate
+docker compose -f docker-compose-prod.yaml exec nginx \
+  openssl x509 -in /etc/letsencrypt/live/app/fullchain.pem -noout -dates
+
+# Force a renewal (e.g. after changing domains is NOT possible in place —
+# see below; for testing the renewal path):
+docker compose -f docker-compose-prod.yaml exec certbot-renew certbot renew --force-renewal
+```
+
+> Note: Let's Encrypt certificates cannot have their domains changed in
+> place. To serve different domains later, delete the old certificate
+> (`docker compose -f docker-compose-prod.yaml run --rm certbot` after
+> removing `/etc/letsencrypt/live/<name>` from the `certbot-data` volume, or
+> `docker volume rm <project>_certbot-data` for a clean slate) and restart
+> the stack.
 
 ### Production Configuration
 
@@ -117,14 +229,34 @@ The production Dockerfile includes:
 
 ## Environment Variables
 
-Create a `.env` file in the root directory (not in Docker) and add your environment variables:
+Create a `.env` file in the repository root (next to the compose files; it is gitignored).
+It is used two ways in production:
+
+1. **Interpolation** – `${NGINX_SERVER_NAME}` / `${NGINX_HTTP_PORT}` in `docker-compose-prod.yaml`
+2. **App container** – passed through via `env_file` on the `app` service
+
+Variables listed under `environment:` in the compose file win over `.env` values.
+
+Minimal production `.env`:
 
 ```bash
-# Example environment variables
-NEXT_PUBLIC_API_URL=https://api.example.com
-DATABASE_URL=postgresql://user:password@localhost:5432/dbname
-# Add your specific environment variables here
+# nginx: server_name it answers on. "_" (default) accepts any hostname and lets
+# the app pick the tenant from the Host header — recommended for multi-tenant.
+NGINX_SERVER_NAME=_
+# NGINX_HTTP_PORT=80
+
+# app: tenant served when no tenant resolves from the domain (code default: saudi-center)
+# DEFAULT_TENANT_ID=saudi-center
+
+# app: fallbacks only — every tenant in config/tenants.json that defines "api"
+# or a "domain"/"canonicalDomain" does NOT need these:
+# NEXT_PUBLIC_API_URL=https://api.example.com   # for tenants without an "api" config
+# NEXT_PUBLIC_BASE_URL=https://yourdomain.com   # canonical-origin fallback for tenants without a domain
 ```
+
+> Note: `env.example` also lists variables the code does not currently read
+> (e.g. `REDIS_URL`, `CMS_API_KEY`, `ALLOWED_DOMAINS`, analytics IDs). Setting
+> them has no effect; they are placeholders for future features.
 
 ## Troubleshooting
 

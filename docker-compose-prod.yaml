@@ -6,16 +6,104 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: publishers-landing-prod
-    ports:
-      - "3000:3000"
+    # Not published on the host: nginx is the only public entrypoint.
+    expose:
+      - "3000"
     environment:
       - NODE_ENV=production
       - NEXT_TELEMETRY_DISABLED=1
-      # Add production environment variables here
+      # Add production environment variables here (these override .env values)
+    # Deliver the root .env file into the app container. Note: compose only
+    # uses .env automatically for ${VARS} interpolation in this file; env_file
+    # is what actually passes the values to the running app.
+    env_file:
+      - path: .env
+        required: false
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000"]
+      # Use 127.0.0.1, not localhost: the standalone server listens on IPv4
+      # only (0.0.0.0:3000), while alpine resolves "localhost" to ::1 first,
+      # which makes busybox wget fail with "connection refused".
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:3000"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 40s
+
+  nginx:
+    image: nginx:stable-alpine
+    container_name: publishers-landing-nginx
+    ports:
+      # Host ports are configurable via NGINX_HTTP_PORT / NGINX_HTTPS_PORT.
+      - "${NGINX_HTTP_PORT:-80}:80"
+      - "${NGINX_HTTPS_PORT:-443}:443"
+    environment:
+      # server_name(s) the proxy answers on. "_" (default) accepts any hostname
+      # so the app can switch tenants from the Host header (multi-tenant).
+      # Pin a domain, e.g. NGINX_SERVER_NAME=tahbeer.net,
+      # in the .env file next to this compose file or in the shell environment.
+      - NGINX_SERVER_NAME=${NGINX_SERVER_NAME:-_}
+      # Which certificate under /etc/letsencrypt/live/ nginx serves. Must match
+      # the name the certbot services issue/renew (default: "app").
+      - CERTBOT_CERT_NAME=${CERTBOT_CERT_NAME:-app}
+    volumes:
+      # Rendered by the nginx entrypoint into /etc/nginx/conf.d/default.conf
+      # at start (envsubst on ${NGINX_SERVER_NAME} / ${CERTBOT_CERT_NAME}).
+      - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      # Certificates issued/renewed by the certbot services (read-only here).
+      - certbot-data:/etc/letsencrypt:ro
+    depends_on:
+      app:
+        condition: service_healthy
+      certbot:
+        # nginx needs the certificate files to start (its 443 block fails its
+        # config test otherwise); certbot is idempotent and exits 0 once the
+        # certificate exists.
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/nginx-health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # One-shot certificate issuance (DNS-01 via Cloudflare). Exits 0 when the
+  # certificate exists; nginx waits for it with service_completed_successfully.
+  # Requires CF_DNS_API_TOKEN + CERTBOT_DOMAINS in .env (see env.example).
+  certbot:
+    build:
+      context: .
+      dockerfile: docker/certbot/Dockerfile
+    image: publishers-landing-certbot:latest
+    environment:
+      - CF_DNS_API_TOKEN=${CF_DNS_API_TOKEN:-}
+      - CERTBOT_DOMAINS=${CERTBOT_DOMAINS:-}
+      - CERTBOT_EMAIL=${CERTBOT_EMAIL:-}
+      - CERTBOT_CERT_NAME=${CERTBOT_CERT_NAME:-app}
+    volumes:
+      - certbot-data:/etc/letsencrypt
+    restart: "no"
+
+  # Periodic renewal. Shares nginx's PID namespace so the deploy hook
+  # ("kill -HUP 1") reloads nginx gracefully with the renewed certificate —
+  # PID 1 in the shared namespace is the nginx master process.
+  certbot-renew:
+    build:
+      context: .
+      dockerfile: docker/certbot/Dockerfile
+    image: publishers-landing-certbot:latest
+    command: ["renew"]
+    pid: "service:nginx"
+    environment:
+      - CF_DNS_API_TOKEN=${CF_DNS_API_TOKEN:-}
+      - CERTBOT_CERT_NAME=${CERTBOT_CERT_NAME:-app}
+    volumes:
+      - certbot-data:/etc/letsencrypt
+    depends_on:
+      nginx:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  certbot-data:
