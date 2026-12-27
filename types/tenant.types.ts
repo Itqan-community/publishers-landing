@@ -24,6 +24,11 @@ export interface TenantConfig {
   domain?: string;
   /** Additional domain aliases that map to this tenant. All domains (primary + additional) support staging--<domain> variants. */
   domains?: string[];
+  /**
+   * Public origin search engines should index (canonical, og:url, sitemap, robots).
+   * Defaults to `domain`. Kept separate because `domain` also feeds the X-Tenant API header.
+   */
+  canonicalDomain?: string;
   /** Backend API base URLs per environment. Used when NEXT_PUBLIC_ENV is set (e.g. in Netlify). */
   api?: TenantApiConfig;
   branding: TenantBranding;

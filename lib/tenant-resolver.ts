@@ -146,7 +146,9 @@ export function createTenantRequest(
  * Always returns a string (either resolved tenant or default)
  */
 export function getTenantFromHeaders(headers: Headers): string {
-  const hostname = headers.get('host') || 'localhost';
+  // Resolve from the Host header (not the client-sendable x-tenant-id), so a request
+  // header can never make one tenant's layout render on another tenant's host.
+  const hostname = (headers.get('host') || 'localhost').replace(/:\d+$/, '');
   const pathname = headers.get('x-pathname') || '/';
   
   const request = createTenantRequest(hostname, pathname);

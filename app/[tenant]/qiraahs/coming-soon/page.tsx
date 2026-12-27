@@ -29,7 +29,8 @@ export async function generateMetadata({
   return generateTenantMetadata(tenant, {
     title: TITLE,
     description: DESCRIPTION,
-    path: `/${tenantId}/qiraahs/coming-soon`,
+    path: '/qiraahs/coming-soon',
+    noindex: true,
   });
 }
 

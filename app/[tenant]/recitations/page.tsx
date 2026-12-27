@@ -35,7 +35,7 @@ export async function generateMetadata({
   return generateTenantMetadata(tenant, {
     title: TITLE,
     description: DESCRIPTION,
-    path: `/${tenantId}/recitations`,
+    path: '/recitations',
   });
 }
 

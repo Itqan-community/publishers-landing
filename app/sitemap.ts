@@ -1,87 +1,79 @@
 import { MetadataRoute } from 'next';
-import { getAllTenantIds, loadTenantConfig } from '@/lib/tenant-config';
+import { loadTenantConfig } from '@/lib/tenant-config';
+import { getCanonicalOrigin, getDomainMap } from '@/lib/domains';
 import { getRecordedMushafs } from '@/lib/recorded-mushafs';
+import { getQiraahs } from '@/lib/qiraahs';
 import { isTenQiraahsTemplate } from '@/lib/ten-qiraahs-template';
+import { classifyRequestHost } from '@/lib/seo-host';
+import { getDefaultTenantId } from '@/lib/tenant-config';
+
+export const dynamic = 'force-dynamic';
 
 /**
- * Generate sitemap for all tenants
- * Includes static pages + dynamic recitation pages (max 1000 per tenant)
+ * Per-host sitemap: only the tenant that owns the requesting host, only on its canonical
+ * origin, only clean public URLs that actually exist.
+ *
+ * Previously one global sitemap listed every tenant (incl. demo tenants on localhost) under
+ * `/<tenantId>/...` paths that 404 on the real domains.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const tenantIds = await getAllTenantIds();
-  const entries: MetadataRoute.Sitemap = [];
+  const host = await classifyRequestHost();
 
-  for (const tenantId of tenantIds) {
-    const tenant = await loadTenantConfig(tenantId);
-    if (!tenant) continue;
+  let tenantId = host.tenantId;
+  // Local dev: show the default tenant so the output can be checked.
+  if (host.kind === 'local') tenantId = getDefaultTenantId();
+  // Unknown / staging hosts advertise nothing.
+  if (!tenantId || host.kind === 'unknown' || host.kind === 'staging') return [];
+  // Only tenants that have a real public domain get a sitemap.
+  if (!Object.values(getDomainMap()).includes(tenantId)) return [];
 
-    const baseUrl = tenant.domain
-      ? tenant.domain.startsWith('http')
-        ? tenant.domain
-        : `https://${tenant.domain}`
-      : process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
+  const tenant = await loadTenantConfig(tenantId);
+  if (!tenant) return [];
 
-    // Home page
+  const origin = getCanonicalOrigin(tenant);
+  const now = new Date();
+  const entries: MetadataRoute.Sitemap = [
+    { url: `${origin}/`, lastModified: now, changeFrequency: 'weekly', priority: 1.0 },
+  ];
+
+  const tenQiraahs = isTenQiraahsTemplate(tenant.template);
+
+  if (!tenQiraahs) {
     entries.push({
-      url: `${baseUrl}/${tenantId}`,
-      lastModified: new Date(),
-      changeFrequency: 'weekly',
-      priority: 1.0,
+      url: `${origin}/recitations`,
+      lastModified: now,
+      changeFrequency: 'daily',
+      priority: 0.9,
     });
-
-    const usesRecitationsListing = !isTenQiraahsTemplate(tenant.template);
-
-    // Listing page: Saudi Center–style tenants only (Tahbeer/Qiraat use /qiraahs)
-    if (usesRecitationsListing) {
-      entries.push({
-        url: `${baseUrl}/${tenantId}/recitations`,
-        lastModified: new Date(),
-        changeFrequency: 'daily',
-        priority: 0.9,
-      });
-    }
-
-    // Detail pages: available for all tenants (including Tahbeer/Qiraat mushaf cards)
+  } else {
     try {
-      const recitations = await getRecordedMushafs(tenantId, {
-        // Limit to prevent sitemap from getting too large
-        // Google allows max 50,000 URLs per sitemap
-      }, undefined, 'sitemap');
-
-      // Limit to first 1000 recitations per tenant for performance
-      const limitedRecitations = recitations.slice(0, 1000);
-
-      limitedRecitations.forEach(rec => {
+      const qiraahs = await getQiraahs(tenantId, 'sitemap');
+      for (const q of qiraahs) {
+        if (!q.slug) continue;
         entries.push({
-          url: `${baseUrl}/${tenantId}/recitations/${rec.id}`,
-          lastModified: new Date(),
-          changeFrequency: 'monthly',
-          priority: 0.7,
+          url: `${origin}/qiraahs/${encodeURIComponent(q.slug)}`,
+          lastModified: now,
+          changeFrequency: 'weekly',
+          priority: 0.9,
         });
-      });
+      }
     } catch (error) {
-      // If fetching recitations fails, log error but continue with static pages
-      console.error(`[Sitemap] Failed to fetch recitations for tenant ${tenantId}:`, error);
+      console.error(`[Sitemap] Failed to fetch qiraahs for tenant ${tenantId}:`, error);
     }
+  }
 
-    // Hadiths listing
-    entries.push({
-      url: `${baseUrl}/${tenantId}/hadiths`,
-      lastModified: new Date(),
-      changeFrequency: 'weekly',
-      priority: 0.8,
-    });
-
-    // Static pages (if they exist)
-    const staticPages = ['about', 'contact', 'privacy', 'terms', 'faq'];
-    for (const page of staticPages) {
+  try {
+    const recitations = await getRecordedMushafs(tenantId, {}, undefined, 'sitemap');
+    for (const rec of recitations.slice(0, 1000)) {
       entries.push({
-        url: `${baseUrl}/${tenantId}/${page}`,
-        lastModified: new Date(),
+        url: `${origin}/recitations/${rec.id}`,
+        lastModified: now,
         changeFrequency: 'monthly',
-        priority: 0.5,
+        priority: 0.7,
       });
     }
+  } catch (error) {
+    console.error(`[Sitemap] Failed to fetch recitations for tenant ${tenantId}:`, error);
   }
 
   return entries;

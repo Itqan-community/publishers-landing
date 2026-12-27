@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { getTenantIdsSync } from '@/lib/domains';
+import { classifyHost, getTenantIdsSync, isNoindexHost, normalizeHost } from '@/lib/domains';
 import { getDefaultTenantId } from '@/lib/tenant-config';
 import {
   createTenantRequest,
@@ -15,8 +15,38 @@ import {
  * - Staging: staging--<domain> (e.g. staging--saudi-recitations-center.com) is treated as same tenant.
  * - Path-based (e.g. localhost/saudi-center): no rewrite; x-base-path set for link generation.
  */
+/** Hostname the client asked for (Host header first; nextUrl.hostname is "localhost" under `next dev/start`). */
+function requestHostname(request: NextRequest): string {
+  // Deliberately NOT x-forwarded-host: it is client-controlled and could poison cached pages.
+  const raw = request.headers.get('host')?.trim() || request.nextUrl.hostname;
+  return normalizeHost(raw);
+}
+
 export function middleware(request: NextRequest) {
-  const { pathname, hostname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
+  const host = classifyHost(requestHostname(request));
+
+  // www.<tenant host> → 301 to the tenant's canonical host (never serve a second copy)
+  if (host.kind === 'www-redirect' && host.redirectOrigin) {
+    const target = new URL(host.redirectOrigin);
+    target.pathname = pathname;
+    target.search = search ?? '';
+    return NextResponse.redirect(target, 301);
+  }
+
+  const response = routeTenant(request);
+
+  // Preview / staging / unconfigured hosts must never be indexed: without this an
+  // unknown host silently renders the default tenant (Saudi Center) and gets indexed.
+  if (isNoindexHost(host.kind)) {
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  }
+  return response;
+}
+
+function routeTenant(request: NextRequest): NextResponse {
+  const { pathname } = request.nextUrl;
+  const hostname = requestHostname(request);
 
   const tenantRequest = createTenantRequest(hostname, pathname);
   const { tenantId, strategy } = resolveTenantWithStrategy(tenantRequest);
@@ -27,7 +57,7 @@ export function middleware(request: NextRequest) {
   requestHeaders.set('x-tenant-id', tenantId);
 
   const isCustomDomain = strategy === 'domain';
-  const isLocalhost = hostname === 'localhost';
+  const isLocalhost = classifyHost(hostname).kind === 'local';
 
   // Non-localhost clean URLs (e.g. staging /recitations): rewrite to default tenant so links work without /tenant in path
   if (!isLocalhost && !isCustomDomain) {
@@ -77,7 +107,9 @@ export function middleware(request: NextRequest) {
     const tenantIds = getTenantIdsSync();
     if (firstSegment && tenantIds.includes(firstSegment)) {
       // Rewrite to a path that triggers app not-found (no tenant __404__)
-      return NextResponse.rewrite(new URL('/__404__', request.url));
+      return NextResponse.rewrite(new URL('/__404__', request.url), {
+        request: { headers: requestHeaders },
+      });
     }
 
     // Rewrite clean URLs to internal [tenant] routes (browser URL stays clean); preserve query string

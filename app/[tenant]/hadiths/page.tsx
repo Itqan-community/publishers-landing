@@ -32,7 +32,9 @@ export async function generateMetadata({
   return generateTenantMetadata(tenant, {
     title: TITLE,
     description: DESCRIPTION,
-    path: `/${tenantId}/hadiths`,
+    path: '/hadiths',
+    // Placeholder ("coming soon") page shared by every tenant — keep out of the index
+    noindex: true,
   });
 }
 
