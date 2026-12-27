@@ -19,7 +19,7 @@ import {
 import { getBackendUrl } from '@/lib/backend-url';
 import { resolveImageUrl } from '@/lib/utils';
 import { AvatarImage } from '@/components/ui/AvatarImage';
-import { generateTenantMetadata, generateBreadcrumbSchema } from '@/lib/seo';
+import { generateTenantMetadata, generateBreadcrumbSchema, resolveSiteOrigin } from '@/lib/seo';
 import { isTenQiraahsTemplate } from '@/lib/ten-qiraahs-template';
 import Link from 'next/link';
 
@@ -59,7 +59,7 @@ export async function generateMetadata({
   return generateTenantMetadata(tenant, {
     title,
     description,
-    path: `/${tenantId}/recitations/${recitationId}`,
+    path: `/recitations/${recitationId}`,
   });
 }
 
@@ -138,12 +138,10 @@ export default async function RecitationDetailsPage({
   }
 
   // Build breadcrumb schema for SEO
-  const baseUrl = tenant.domain
-    ? (tenant.domain.startsWith('http') ? tenant.domain : `https://${tenant.domain}`)
-    : process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
+  // Canonical public URLs (clean paths, no /<tenantId> prefix — that 404s on real domains)
+  const homeUrl = resolveSiteOrigin(tenant);
 
   // Ten-qiraahs tenants have no /recitations listing — middle crumb points home instead
-  const homeUrl = `${baseUrl}/${tenantId}`;
   const breadcrumbSchema = generateBreadcrumbSchema(
     isTenQiraahsTemplate(tenant.template)
       ? [

@@ -27,7 +27,9 @@ export async function generateMetadata({
   return generateTenantMetadata(tenant, {
     title,
     description: '',
-    path: `/${tenantId}/riwayahs/${id}`,
+    path: `/riwayahs/${id}`,
+    // Redirect-only route
+    noindex: true,
   });
 }
 

@@ -82,3 +82,101 @@ export function getTenantIdsSync(): string[] {
 export function clearDomainMapCache(): void {
   domainMapCache = null;
 }
+
+/* ------------------------------------------------------------------ */
+/* SEO host classification                                             */
+/* ------------------------------------------------------------------ */
+
+function toOrigin(domain: string): string {
+  const withProto = domain.startsWith('http') ? domain : `https://${domain}`;
+  return new URL(withProto).origin;
+}
+
+/**
+ * Public origin a tenant should be indexed under (canonical, og:url, sitemap, robots).
+ * `canonicalDomain` wins over `domain` (which also feeds the X-Tenant API header).
+ */
+export function getCanonicalOrigin(config: Pick<TenantConfig, 'canonicalDomain' | 'domain'>): string {
+  const d = config.canonicalDomain || config.domain;
+  if (d) return toOrigin(d);
+  return process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
+}
+
+export function getCanonicalOriginById(tenantId: string): string | null {
+  const config = (tenantConfigs as Record<string, TenantConfig>)[tenantId];
+  return config ? getCanonicalOrigin(config) : null;
+}
+
+export type HostKind =
+  /** localhost / 127.0.0.1 / *.localhost — dev, never indexed anyway */
+  | 'local'
+  /** The tenant's canonical public host — the only host that should be indexed */
+  | 'canonical'
+  /** Another production host of the tenant — served, but canonical tags point at the canonical host */
+  | 'alias'
+  /** www.<tenant host> — must 301 to the canonical host */
+  | 'www-redirect'
+  /** staging--<tenant host> — never indexed */
+  | 'staging'
+  /** Not configured for any tenant (preview deploys, workers.dev, stray DNS) — never indexed */
+  | 'unknown';
+
+export interface HostClassification {
+  kind: HostKind;
+  /** Tenant the host belongs to (null for local/unknown) */
+  tenantId: string | null;
+  /** Only for www-redirect: origin to 301 to */
+  redirectOrigin?: string;
+}
+
+export function normalizeHost(hostname: string): string {
+  return hostname.trim().toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
+}
+
+/**
+ * Classify a request hostname for SEO purposes.
+ * Unknown hosts must NOT silently look like a real tenant to search engines
+ * (that is how www.tahbeer.net got indexed as the Saudi Center).
+ */
+export function classifyHost(hostname: string): HostClassification {
+  const host = normalizeHost(hostname);
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '[::1]' ||
+    host.endsWith('.localhost')
+  ) {
+    return { kind: 'local', tenantId: null };
+  }
+
+  const map = buildDomainMap();
+
+  if (host.startsWith(STAGING_PREFIX)) {
+    return { kind: 'staging', tenantId: map[host] ?? null };
+  }
+
+  const direct = map[host];
+  if (direct) {
+    const canonicalOrigin = getCanonicalOriginById(direct)!;
+    const canonicalHost = new URL(canonicalOrigin).host;
+    if (host === canonicalHost) return { kind: 'canonical', tenantId: direct };
+    if (host === `www.${canonicalHost}`) {
+      return { kind: 'www-redirect', tenantId: direct, redirectOrigin: canonicalOrigin };
+    }
+    return { kind: 'alias', tenantId: direct };
+  }
+
+  if (host.startsWith('www.') && !host.slice(4).startsWith(STAGING_PREFIX)) {
+    const bare = map[host.slice(4)];
+    if (bare) {
+      return { kind: 'www-redirect', tenantId: bare, redirectOrigin: getCanonicalOriginById(bare)! };
+    }
+  }
+
+  return { kind: 'unknown', tenantId: null };
+}
+
+/** Hosts whose pages must carry `noindex` (preview/staging/unconfigured). */
+export function isNoindexHost(kind: HostKind): boolean {
+  return kind === 'staging' || kind === 'unknown';
+}

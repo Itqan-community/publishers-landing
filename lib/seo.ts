@@ -1,41 +1,14 @@
 import { Metadata } from 'next';
 import { TenantConfig } from '@/types/tenant.types';
+import { getCanonicalOrigin } from '@/lib/domains';
 
 /**
- * Canonical site origin for absolute OG/canonical URLs.
- * Prefer the live request host (so scrapers fetch images from the URL being shared),
- * then tenant.domain, then env / localhost.
+ * Origin every SEO URL (canonical, og:url, JSON-LD, sitemap) is built on.
+ * Always the tenant's canonical host — never the request host, otherwise every
+ * alias / www / preview host declares itself canonical and competes in search.
  */
-export function resolveSiteOrigin(
-  tenant: TenantConfig,
-  requestOrigin?: string | null
-): string {
-  if (requestOrigin) {
-    try {
-      const u = new URL(requestOrigin);
-      if (u.protocol === 'http:' || u.protocol === 'https:') {
-        return u.origin;
-      }
-    } catch {
-      /* ignore invalid */
-    }
-  }
-  if (tenant.domain) {
-    return tenant.domain.startsWith('http') ? tenant.domain : `https://${tenant.domain}`;
-  }
-  return process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
-}
-
-/** Build origin from Next request headers (x-forwarded-* / host). */
-export function originFromHeaders(headersList: Headers): string | null {
-  const host =
-    headersList.get('x-forwarded-host')?.split(',')[0]?.trim() ||
-    headersList.get('host')?.trim();
-  if (!host) return null;
-  const proto =
-    headersList.get('x-forwarded-proto')?.split(',')[0]?.trim() ||
-    (host.includes('localhost') || host.startsWith('127.') ? 'http' : 'https');
-  return `${proto}://${host}`;
+export function resolveSiteOrigin(tenant: TenantConfig): string {
+  return getCanonicalOrigin(tenant);
 }
 
 /**
@@ -46,13 +19,14 @@ export function generateTenantMetadata(
   options?: {
     title?: string;
     description?: string;
+    /** Clean public path, e.g. `/recitations/12` — never prefixed with the tenant id */
     path?: string;
-    /** Override origin (e.g. from request headers) so og:image matches the shared host */
-    requestOrigin?: string | null;
+    /** Thin / placeholder pages that must stay out of the index */
+    noindex?: boolean;
   }
 ): Metadata {
   const seo = tenant.seo || {};
-  const baseUrl = resolveSiteOrigin(tenant, options?.requestOrigin);
+  const baseUrl = resolveSiteOrigin(tenant);
 
   const title = options?.title || seo.title || tenant.name;
   const description = options?.description || seo.description || '';
@@ -91,7 +65,7 @@ export function generateTenantMetadata(
       url: url || baseUrl,
       siteName: tenant.name,
       images: ogImagePath
-        ? [{ url: ogImagePath, width: 1200, height: 630, alt: title }]
+        ? [{ url: ogImagePath, alt: title }]
         : [],
       locale: 'ar_SA',
       type: 'website',
@@ -111,21 +85,17 @@ export function generateTenantMetadata(
     icons,
     ...(tenant.template === 'qiraat' ? { manifest: '/favicons/qiraat.webmanifest' } : {}),
 
-    robots: {
-      index: true,
-      follow: true,
-    },
+    robots: options?.noindex
+      ? { index: false, follow: true }
+      : { index: true, follow: true },
   };
 }
 
 /**
  * Generate structured data (JSON-LD) for organization
  */
-export function generateOrganizationSchema(
-  tenant: TenantConfig,
-  requestOrigin?: string | null
-) {
-  const baseUrl = resolveSiteOrigin(tenant, requestOrigin);
+export function generateOrganizationSchema(tenant: TenantConfig) {
+  const baseUrl = resolveSiteOrigin(tenant);
 
   const logo = tenant.branding?.logo
     ? `${baseUrl}${tenant.branding.logo}`

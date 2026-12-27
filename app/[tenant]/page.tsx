@@ -9,7 +9,7 @@ import { loadTenantConfig, getAllTenantIds } from '@/lib/tenant-config';
 import { getBasePathFromHeaders } from '@/lib/tenant-resolver';
 import { getTemplate } from '@/templates';
 import type { Metadata } from 'next';
-import { generateTenantMetadata, originFromHeaders } from '@/lib/seo';
+import { generateTenantMetadata } from '@/lib/seo';
 
 /**
  * Generate static params for all tenants (optional, for static export)
@@ -47,33 +47,13 @@ export async function generateMetadata({
     };
   }
 
-  const headersList = await headers();
-  const basePath = getBasePathFromHeaders(headersList);
-  const requestOrigin = originFromHeaders(headersList);
-
-  // Qiraat: full SEO (OG PNG, icon set, manifest). Other tenants keep prior home metadata.
-  if (tenant.template === 'qiraat') {
-    return generateTenantMetadata(tenant, {
-      title: tenant.seo?.title || tenant.name,
-      description: tenant.seo?.description || tenant.content.hero.description,
-      // Custom domain → `/`; path-based → `/qiraat`
-      path: basePath || '/',
-      requestOrigin,
-    });
-  }
-
-  return {
-    title: tenant.name, // Just tenant name, no suffix
-    description: tenant.content.hero.description,
-    openGraph: {
-      title: tenant.name,
-      description: tenant.content.hero.description,
-      images: [tenant.content.hero.image],
-    },
-    icons: {
-      icon: tenant.branding.favicon || '/favicon.ico',
-    },
-  };
+  // Same canonical metadata for every tenant: seo.title, canonical host, og:url, robots.
+  // (Previously only Qiraat got this; Saudi Center / Tahbeer homes had no canonical at all.)
+  return generateTenantMetadata(tenant, {
+    title: tenant.seo?.title || tenant.name,
+    description: tenant.seo?.description || tenant.content.hero.description,
+    path: '/',
+  });
 }
 
 /**

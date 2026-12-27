@@ -365,6 +365,7 @@
     "id": "saudi-center",
     "name": "المركز السعودي للتلاوات القرآنية والأحاديث النبوية",
     "domain": "https://saudi-recitation-center.netlify.app",
+    "canonicalDomain": "https://qhc.itqan.dev",
     "domains": [
       "https://qhc.itqan.dev"
     ],
@@ -387,8 +388,8 @@
       "title": "المركز السعودي للتلاوات القرآنية والأحاديث النبوية",
       "description": "مركز رسمي تابع لهيئة الإذاعة والتلفزيون، متخصص في تسجيل المصاحف القرآنية الصوتية والأحاديث النبوية بأعذب الأصوات من نخبة القراء في المملكة العربية السعودية والعالم الإسلامي",
       "keywords": ["القرآن الكريم", "تلاوات قرآنية", "مصاحف مرتلة", "قراء القرآن", "تجويد", "رواية حفص", "المركز السعودي", "الأحاديث النبوية", "استماع القرآن", "تفسير القرآن", "تحفيظ القرآن"],
-      "ogImage": "/images/saudi-center/og-image.png",
-      "twitterImage": "/images/saudi-center/twitter-image.png",
+      "ogImage": "/images/hero-image.jpg",
+      "twitterImage": "/images/hero-image.jpg",
       "twitterCard": "summary_large_image"
     },
     "analytics": {
@@ -501,8 +502,8 @@
       "title": "تحبير - القراءات العشر",
       "description": "مشروع تسجيل القرآن الكريم كاملاً بالقراءات العشر والروايات العشرين. منصة تحبير للقراءات العشر ورواتها.",
       "keywords": ["تحبير", "القراءات العشر", "القرآن الكريم", "تلاوات قرآنية", "مصاحف مرتلة", "قراء", "الروايات العشرين"],
-      "ogImage": "/images/tahbeer/og-image.png",
-      "twitterImage": "/images/tahbeer/twitter-image.png",
+      "ogImage": "/images/tahbeer/hero-img.jpg",
+      "twitterImage": "/images/tahbeer/hero-img.jpg",
       "twitterCard": "summary_large_image"
     },
     "analytics": {
