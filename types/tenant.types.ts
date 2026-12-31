@@ -20,6 +20,8 @@ export interface TenantApiConfig {
 export interface TenantConfig {
   id: string;
   name: string;
+  /** Site name appended to inner page titles, when `name` is too long for that */
+  shortName?: string;
   /** Primary/canonical domain for this tenant (e.g. saudi-recitations-center.com). Used for X-Tenant header. Staging uses staging--<domain>. */
   domain?: string;
   /** Additional domain aliases that map to this tenant. All domains (primary + additional) support staging--<domain> variants. */

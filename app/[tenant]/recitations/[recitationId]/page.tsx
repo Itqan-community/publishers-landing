@@ -48,8 +48,10 @@ export async function generateMetadata({
     notFound();
   }
 
-  // Build descriptive title: "Recitation Name - Reciter Name"
-  const title = `${recitation.name} - ${recitation.reciter.name}`;
+  // "Recitation Name - Reciter Name", unless the name already contains the reciter
+  const title = recitation.name.includes(recitation.reciter.name)
+    ? recitation.name
+    : `${recitation.name} - ${recitation.reciter.name}`;
   const riwayahPhrase =
     recitation.riwayah === null
       ? 'مصحف الجمع'

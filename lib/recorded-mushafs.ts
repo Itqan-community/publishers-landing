@@ -1,5 +1,6 @@
 import { cache } from 'react';
 import type { RecordedMushaf } from '@/types/tenant.types';
+import { cachedJson } from '@/lib/api-cache';
 import { getBackendUrl } from '@/lib/backend-url';
 import { getApiHeaders, resolveImageUrl } from '@/lib/utils';
 import { getTenantDomain } from '@/lib/tenant-domain';
@@ -61,6 +62,95 @@ export interface GetRecordedMushafsParams {
   page_size?: number;
 }
 
+function mapRecitations(
+  results: RecitationApiResponse[],
+  pathPrefix: string,
+  backendUrl: string
+): RecordedMushaf[] {
+  const OUTLINE_PALETTE = ['#2563eb', '#059669', '#7c3aed', '#dc2626', '#db2777'];
+
+  return results.map((recitation, i): RecordedMushaf => {
+    // Build badges from riwayah/riwayahs, madd_level, and meem_behaviour
+    const badges: RecordedMushaf['badges'] = [];
+
+    const isMushafJami =
+      recitation.riwayah === null ||
+      (!!recitation.riwayahs && recitation.riwayahs.length >= 2);
+
+    // Add riwayah badge — جمع uses "جمع الروايتين", single uses "رواية X"
+    if (isMushafJami) {
+      badges.push({
+        id: `riwayah-combined-${recitation.id}`,
+        label: 'جمع الروايتين',
+        icon: 'book',
+        tone: 'green',
+      });
+    } else if (recitation.riwayah?.name) {
+      badges.push({
+        id: `riwayah-${recitation.riwayah.id}`,
+        label: `رواية ${recitation.riwayah.name}`,
+        icon: 'book',
+        tone: 'green',
+      });
+    }
+
+    // Add madd_level badge if present (e.g. التوسط)
+    if (recitation.madd_level) {
+      const maddLabels: Record<string, string> = {
+        qasr: 'بالقصر',
+        twassut: 'بالتوسط',
+      };
+      badges.push({
+        id: `madd-${recitation.id}`,
+        label: maddLabels[recitation.madd_level] || recitation.madd_level,
+        icon: 'sparkle',
+        tone: 'gold',
+      });
+    }
+
+    // Mushaf details line (e.g. المصحف المرتل للشيخ يوسف الدوسري)
+    const description = recitation.reciter?.name
+      ? `المصحف المرتل ل${recitation.reciter.name}`
+      : 'المصحف المرتل';
+
+    // Use image_url / image / avatar from API only; no mock paths (empty = show person icon)
+    const avatarImage =
+      resolveImageUrl(
+        recitation.reciter?.image_url ?? recitation.reciter?.image ?? recitation.reciter?.avatar,
+        backendUrl
+      ) ?? '';
+
+    return {
+      id: String(recitation.id),
+      title: recitation.name || 'مصحف',
+      description,
+      riwayaLabel: isMushafJami
+        ? 'جمع الروايتين'
+        : recitation.riwayah?.name
+          ? `رواية ${recitation.riwayah.name}`
+          : undefined,
+      riwayahId: !isMushafJami && recitation.riwayah?.id != null ? String(recitation.riwayah.id) : undefined,
+      riwayahIds:
+        isMushafJami && recitation.riwayahs?.length
+          ? recitation.riwayahs.map((r) => String(r.id))
+          : undefined,
+      isMushafJami,
+      reciter: {
+        id: String(recitation.reciter?.id || ''),
+        name: recitation.reciter?.name || 'غير معروف',
+        avatarImage,
+      },
+      visuals: {
+        topBackgroundColor: '#EEF9F2',
+        outlineColor: OUTLINE_PALETTE[i % OUTLINE_PALETTE.length],
+      },
+      badges: badges.length > 0 ? badges : undefined,
+      year: recitation.year ?? undefined,
+      href: `${pathPrefix.replace(/\/$/, '')}/recitations/${recitation.id}`,
+    };
+  });
+}
+
 /**
  * Server-side data accessor for Recorded Mushafs.
  * Fetches from the backend API and maps to the UI model.
@@ -68,14 +158,18 @@ export interface GetRecordedMushafsParams {
  * @param basePath '' on custom domain, '/<tenantId>' on path-based; used for href.
  * @param callerPage Optional label for console logs (e.g. "qiraahs/[slug] page").
  */
-/** No cache wrapper — listing must always reflect current API response. */
+/** Not cached unless `cacheSeconds` is set — listing must always reflect current API response. */
 export async function getRecordedMushafs(
   tenantId: string,
   params?: GetRecordedMushafsParams,
   basePath?: string,
   callerPage?: string,
   /** Throw on API failure or a truncated list instead of returning what we have */
-  options?: { throwOnError?: boolean }
+  options?: {
+    throwOnError?: boolean;
+    /** Reuse the API response this long. Omit on listings: their count must match the API. */
+    cacheSeconds?: number;
+  }
 ): Promise<RecordedMushaf[]> {
   const caller = callerPage ? ` (called from: ${callerPage})` : '';
   const pathPrefix = basePath !== undefined ? basePath : `/${tenantId}`;
@@ -96,6 +190,15 @@ export async function getRecordedMushafs(
     searchParams.set('page', String(page));
     searchParams.set('page_size', String(pageSize));
     const apiUrl = `${backendUrl}/recitations/?${searchParams.toString()}`;
+
+    if (options?.cacheSeconds) {
+      const data = await cachedJson<PaginatedResponse<RecitationApiResponse>>(
+        apiUrl,
+        getApiHeaders(tenantDomain),
+        options.cacheSeconds
+      );
+      return mapRecitations(data.results ?? [], pathPrefix, backendUrl);
+    }
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000);
@@ -123,88 +226,7 @@ export async function getRecordedMushafs(
     if (options?.throwOnError && params?.page == null && data.count > results.length) {
       throw new Error(`Truncated list (${results.length} of ${data.count}): ${apiUrl}`);
     }
-    const OUTLINE_PALETTE = ['#2563eb', '#059669', '#7c3aed', '#dc2626', '#db2777'];
-
-    return results.map((recitation, i): RecordedMushaf => {
-      // Build badges from riwayah/riwayahs, madd_level, and meem_behaviour
-      const badges: RecordedMushaf['badges'] = [];
-
-      const isMushafJami =
-        recitation.riwayah === null ||
-        (!!recitation.riwayahs && recitation.riwayahs.length >= 2);
-
-      // Add riwayah badge — جمع uses "جمع الروايتين", single uses "رواية X"
-      if (isMushafJami) {
-        badges.push({
-          id: `riwayah-combined-${recitation.id}`,
-          label: 'جمع الروايتين',
-          icon: 'book',
-          tone: 'green',
-        });
-      } else if (recitation.riwayah?.name) {
-        badges.push({
-          id: `riwayah-${recitation.riwayah.id}`,
-          label: `رواية ${recitation.riwayah.name}`,
-          icon: 'book',
-          tone: 'green',
-        });
-      }
-
-      // Add madd_level badge if present (e.g. التوسط)
-      if (recitation.madd_level) {
-        const maddLabels: Record<string, string> = {
-          qasr: 'بالقصر',
-          twassut: 'بالتوسط',
-        };
-        badges.push({
-          id: `madd-${recitation.id}`,
-          label: maddLabels[recitation.madd_level] || recitation.madd_level,
-          icon: 'sparkle',
-          tone: 'gold',
-        });
-      }
-
-      // Mushaf details line (e.g. المصحف المرتل للشيخ يوسف الدوسري)
-      const description = recitation.reciter?.name
-        ? `المصحف المرتل ل${recitation.reciter.name}`
-        : 'المصحف المرتل';
-
-      // Use image_url / image / avatar from API only; no mock paths (empty = show person icon)
-      const avatarImage =
-        resolveImageUrl(
-          recitation.reciter?.image_url ?? recitation.reciter?.image ?? recitation.reciter?.avatar,
-          backendUrl
-        ) ?? '';
-
-      return {
-        id: String(recitation.id),
-        title: recitation.name || 'مصحف',
-        description,
-        riwayaLabel: isMushafJami
-          ? 'جمع الروايتين'
-          : recitation.riwayah?.name
-            ? `رواية ${recitation.riwayah.name}`
-            : undefined,
-        riwayahId: !isMushafJami && recitation.riwayah?.id != null ? String(recitation.riwayah.id) : undefined,
-        riwayahIds:
-          isMushafJami && recitation.riwayahs?.length
-            ? recitation.riwayahs.map((r) => String(r.id))
-            : undefined,
-        isMushafJami,
-        reciter: {
-          id: String(recitation.reciter?.id || ''),
-          name: recitation.reciter?.name || 'غير معروف',
-          avatarImage,
-        },
-        visuals: {
-          topBackgroundColor: '#EEF9F2',
-          outlineColor: OUTLINE_PALETTE[i % OUTLINE_PALETTE.length],
-        },
-        badges: badges.length > 0 ? badges : undefined,
-        year: recitation.year ?? undefined,
-        href: `${pathPrefix.replace(/\/$/, '')}/recitations/${recitation.id}`,
-      };
-    });
+    return mapRecitations(results, pathPrefix, backendUrl);
     } catch (fetchError) {
       clearTimeout(timeoutId);
       

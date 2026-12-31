@@ -36,11 +36,16 @@ export function generateTenantMetadata(
   const seo = tenant.seo || {};
   const baseUrl = resolveSiteOrigin(tenant);
 
-  const title = options?.title || seo.title || tenant.name;
   const description = options?.description || seo.description || '';
   const path = options?.path ?? '';
   const normalizedPath = path === '/' ? '' : path;
   const url = normalizedPath ? `${baseUrl}${normalizedPath}` : baseUrl;
+
+  // Inner pages name their site; the same page exists on several tenants
+  const siteName = tenant.shortName || tenant.name;
+  const pageTitle = options?.title || seo.title || tenant.name;
+  const title =
+    normalizedPath && !pageTitle.includes(siteName) ? `${pageTitle} | ${siteName}` : pageTitle;
 
   // Relative paths + metadataBase → absolute URLs on the host being scraped
   const ogImagePath = seo.ogImage;
