@@ -1,0 +1,43 @@
+name: SEO tenant isolation
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  seo-isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BASE_URL: http://127.0.0.1:3100
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Start server
+        run: |
+          nohup node node_modules/next/dist/bin/next start -p 3100 > server.log 2>&1 &
+          echo $! > server.pid
+      - name: Wait until ready
+        run: |
+          for i in $(seq 1 60); do
+            curl -fsS -o /dev/null -H 'Host: qhc.itqan.dev' "$BASE_URL/robots.txt" && exit 0
+            sleep 1
+          done
+          echo "Server did not become ready"
+          exit 1
+      - run: npm run test:seo
+      - run: npm run test:seo:outage
+      - name: Stop server
+        if: always()
+        run: |
+          if [ -f server.pid ]; then kill "$(cat server.pid)" || true; fi
+          cat server.log || true

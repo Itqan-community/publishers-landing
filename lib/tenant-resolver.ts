@@ -9,7 +9,7 @@
  * The resolver checks all strategies and returns the first match.
  */
 
-import { getTenantIdByHostname } from '@/lib/domains';
+import { getTenantIdByHostname, getTenantIdsSync, normalizeHost } from '@/lib/domains';
 import { getDefaultTenantId } from '@/lib/tenant-config';
 import { TenantRequest, TenantResolutionStrategy } from '@/types/tenant.types';
 
@@ -96,6 +96,15 @@ export interface TenantResolutionResult {
  * Priority order: custom domain → subdomain → path-based.
  */
 export function resolveTenantWithStrategy(request: TenantRequest): TenantResolutionResult {
+  // Cloudflare preview hosts: the first label is the worker name, not a tenant id.
+  // /<tenantId>/... previews that tenant, anything else the default one.
+  if (request.hostname.endsWith('.workers.dev')) {
+    const fromPath = pathStrategy.resolve(request);
+    const tenantId =
+      fromPath && getTenantIdsSync().includes(fromPath) ? fromPath : getDefaultTenantId();
+    return { tenantId, strategy: 'path' };
+  }
+
   const strategies = [
     { strategy: 'domain' as const, resolve: domainStrategy.resolve },
     { strategy: 'subdomain' as const, resolve: subdomainStrategy.resolve },
@@ -148,7 +157,7 @@ export function createTenantRequest(
 export function getTenantFromHeaders(headers: Headers): string {
   // Resolve from the Host header (not the client-sendable x-tenant-id), so a request
   // header can never make one tenant's layout render on another tenant's host.
-  const hostname = (headers.get('host') || 'localhost').replace(/:\d+$/, '');
+  const hostname = normalizeHost(headers.get('host') || 'localhost');
   const pathname = headers.get('x-pathname') || '/';
   
   const request = createTenantRequest(hostname, pathname);

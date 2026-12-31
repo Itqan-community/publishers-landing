@@ -176,6 +176,17 @@ export function classifyHost(hostname: string): HostClassification {
   return { kind: 'unknown', tenantId: null };
 }
 
+/**
+ * Hosts that get a 404 instead of a tenant site: anything not configured, including
+ * staging--<unconfigured>. `*.workers.dev` (Cloudflare preview deployments) stays served.
+ */
+export function isRejectedHost(hostname: string): boolean {
+  const host = normalizeHost(hostname);
+  if (host.endsWith('.workers.dev')) return false;
+  const { kind, tenantId } = classifyHost(host);
+  return kind === 'unknown' || (kind === 'staging' && !tenantId);
+}
+
 /** Hosts whose pages must carry `noindex` (preview/staging/unconfigured). */
 export function isNoindexHost(kind: HostKind): boolean {
   return kind === 'staging' || kind === 'unknown';

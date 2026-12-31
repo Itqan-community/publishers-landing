@@ -32,19 +32,13 @@ export async function generateMetadata({
   const { tenant: tenantId } = await params;
 
   if (!tenantId) {
-    return {
-      title: 'Welcome',
-      description: 'Multi-tenant landing platform',
-    };
+    return {};
   }
 
   const tenant = await loadTenantConfig(tenantId);
 
   if (!tenant) {
-    return {
-      title: 'Not Found',
-      description: 'Tenant not found',
-    };
+    return {};
   }
 
   // Same canonical metadata for every tenant: seo.title, canonical host, og:url, robots.

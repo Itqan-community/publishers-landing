@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { classifyHost, getTenantIdsSync, isNoindexHost, normalizeHost } from '@/lib/domains';
+import {
+  classifyHost,
+  isNoindexHost,
+  isRejectedHost,
+  normalizeHost,
+} from '@/lib/domains';
 import { getDefaultTenantId } from '@/lib/tenant-config';
 import {
   createTenantRequest,
@@ -24,7 +29,21 @@ function requestHostname(request: NextRequest): string {
 
 export function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  const host = classifyHost(requestHostname(request));
+  const hostname = requestHostname(request);
+
+  // Unconfigured hosts must not render any tenant (they used to show the default one).
+  // `next dev` is exempt so the site can be opened from a phone by LAN IP.
+  if (process.env.NODE_ENV !== 'development' && isRejectedHost(hostname)) {
+    return new NextResponse('Not Found', {
+      status: 404,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'X-Robots-Tag': 'noindex, nofollow',
+      },
+    });
+  }
+
+  const host = classifyHost(hostname);
 
   // www.<tenant host> → 301 to the tenant's canonical host (never serve a second copy)
   if (host.kind === 'www-redirect' && host.redirectOrigin) {
@@ -36,8 +55,7 @@ export function middleware(request: NextRequest) {
 
   const response = routeTenant(request);
 
-  // Preview / staging / unconfigured hosts must never be indexed: without this an
-  // unknown host silently renders the default tenant (Saudi Center) and gets indexed.
+  // Preview (*.workers.dev) and staging hosts are served but must never be indexed.
   if (isNoindexHost(host.kind)) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   }
@@ -55,6 +73,8 @@ function routeTenant(request: NextRequest): NextResponse {
   requestHeaders.set('x-pathname', pathname);
   requestHeaders.set('x-hostname', hostname);
   requestHeaders.set('x-tenant-id', tenantId);
+  // Next streams metadata into <body> when there is no user agent, ignoring htmlLimitedBots
+  if (!requestHeaders.get('user-agent')) requestHeaders.set('user-agent', 'unknown');
 
   const isCustomDomain = strategy === 'domain';
   const isLocalhost = classifyHost(hostname).kind === 'local';
@@ -102,16 +122,6 @@ function routeTenant(request: NextRequest): NextResponse {
   }
 
   if (isCustomDomain) {
-    // On custom domain: 404 if URL path starts with a tenant ID (e.g. /saudi-center or /saudi-center/...)
-    const firstSegment = pathname.split('/').filter(Boolean)[0];
-    const tenantIds = getTenantIdsSync();
-    if (firstSegment && tenantIds.includes(firstSegment)) {
-      // Rewrite to a path that triggers app not-found (no tenant __404__)
-      return NextResponse.rewrite(new URL('/__404__', request.url), {
-        request: { headers: requestHeaders },
-      });
-    }
-
     // Rewrite clean URLs to internal [tenant] routes (browser URL stays clean); preserve query string
     const base = request.nextUrl.origin;
     const search = request.nextUrl.search ?? '';
@@ -153,6 +163,12 @@ function routeTenant(request: NextRequest): NextResponse {
         request: { headers: requestHeaders },
       });
     }
+
+    // Anything else is 404 on a custom domain. An allow-list, not a check for tenant ids:
+    // Next decodes the path later, so /%74ahbeer would slip past and render another tenant.
+    return NextResponse.rewrite(new URL('/__404__', request.url), {
+      request: { headers: requestHeaders },
+    });
   }
 
   // Path-based or subdomain: set base path for link generation (no rewrite)

@@ -15,6 +15,9 @@ export const dynamic = 'force-dynamic';
  *
  * Previously one global sitemap listed every tenant (incl. demo tenants on localhost) under
  * `/<tenantId>/...` paths that 404 on the real domains.
+ *
+ * No lastModified: the API exposes no dates. API failures are not caught, so crawlers get a
+ * 5xx and retry instead of a valid-looking sitemap with pages missing.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const host = await classifyRequestHost();
@@ -31,9 +34,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   if (!tenant) return [];
 
   const origin = getCanonicalOrigin(tenant);
-  const now = new Date();
   const entries: MetadataRoute.Sitemap = [
-    { url: `${origin}/`, lastModified: now, changeFrequency: 'weekly', priority: 1.0 },
+    { url: `${origin}/`, changeFrequency: 'weekly', priority: 1.0 },
   ];
 
   const tenQiraahs = isTenQiraahsTemplate(tenant.template);
@@ -41,39 +43,30 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   if (!tenQiraahs) {
     entries.push({
       url: `${origin}/recitations`,
-      lastModified: now,
       changeFrequency: 'daily',
       priority: 0.9,
     });
   } else {
-    try {
-      const qiraahs = await getQiraahs(tenantId, 'sitemap');
-      for (const q of qiraahs) {
-        if (!q.slug) continue;
-        entries.push({
-          url: `${origin}/qiraahs/${encodeURIComponent(q.slug)}`,
-          lastModified: now,
-          changeFrequency: 'weekly',
-          priority: 0.9,
-        });
-      }
-    } catch (error) {
-      console.error(`[Sitemap] Failed to fetch qiraahs for tenant ${tenantId}:`, error);
+    const qiraahs = await getQiraahs(tenantId, 'sitemap', true);
+    for (const q of qiraahs) {
+      if (!q.slug) continue;
+      entries.push({
+        url: `${origin}/qiraahs/${encodeURIComponent(q.slug)}`,
+        changeFrequency: 'weekly',
+        priority: 0.9,
+      });
     }
   }
 
-  try {
-    const recitations = await getRecordedMushafs(tenantId, {}, undefined, 'sitemap');
-    for (const rec of recitations.slice(0, 1000)) {
-      entries.push({
-        url: `${origin}/recitations/${rec.id}`,
-        lastModified: now,
-        changeFrequency: 'monthly',
-        priority: 0.7,
-      });
-    }
-  } catch (error) {
-    console.error(`[Sitemap] Failed to fetch recitations for tenant ${tenantId}:`, error);
+  const recitations = await getRecordedMushafs(tenantId, {}, undefined, 'sitemap', {
+    throwOnError: true,
+  });
+  for (const rec of recitations) {
+    entries.push({
+      url: `${origin}/recitations/${rec.id}`,
+      changeFrequency: 'monthly',
+      priority: 0.7,
+    });
   }
 
   return entries;

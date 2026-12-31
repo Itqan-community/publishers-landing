@@ -120,6 +120,7 @@ export const TahbeerMushafCard: React.FC<TahbeerMushafCardProps> = ({
         <div className="mt-auto pt-2">
           <Link
             href={href}
+            prefetch={false}
             className={`inline-flex h-8 max-h-8 min-h-8 items-center justify-center rounded-[4px] px-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 ${styles.cta}`}
           >
             تصفح المصحف

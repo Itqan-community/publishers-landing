@@ -6,6 +6,7 @@
 
 import { headers } from "next/headers";
 import tenantConfigs from "@/config/tenants.json";
+import { normalizeHost } from "@/lib/domains";
 import { getDefaultTenantId } from "@/lib/tenant-config";
 import type { TenantConfig } from "@/types/tenant.types";
 
@@ -14,13 +15,14 @@ export type DeployEnv = "development" | "staging" | "production";
 
 /**
  * Resolve deploy environment: development (localhost), staging (hostname starts with staging--), production.
- * Uses request hostname from middleware (x-hostname) so staging always uses staging API regardless of build-time env.
+ * Uses the request Host header so staging always uses staging API regardless of build-time env.
  */
 export async function getDeployEnv(): Promise<DeployEnv> {
   if (process.env.NODE_ENV === "development") return "development";
   try {
     const h = await headers();
-    const hostname = h.get("x-hostname") ?? h.get("host") ?? "";
+    // Host only: middleware does not run on /sitemap.xml, so x-hostname could come from the client
+    const hostname = normalizeHost(h.get("host") ?? "");
     if (hostname.startsWith("staging--")) return "staging";
   } catch {
     // Build time or no request context: use env var

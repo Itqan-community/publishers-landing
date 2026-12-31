@@ -6,7 +6,6 @@
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { Metadata } from 'next';
-import Script from 'next/script';
 import NextTopLoader from 'nextjs-toploader';
 import { getDeployEnv } from '@/lib/backend-url';
 import { loadTenantConfig } from '@/lib/tenant-config';
@@ -16,7 +15,7 @@ import { TenantProvider } from '@/components/providers/TenantProvider';
 import { getThemeStyles } from '@/lib/theme';
 import { GoogleAnalytics } from '@/components/analytics/GoogleAnalytics';
 import { WebVitals } from '@/components/analytics/WebVitals';
-import { generateOrganizationSchema } from '@/lib/seo';
+import { generateOrganizationSchema, serializeJsonLd } from '@/lib/seo';
 
 /**
  * Generate metadata for tenant layout (favicon, etc.)
@@ -88,11 +87,11 @@ export default async function TenantLayout({
 
   return (
     <>
-      {/* JSON-LD Structured Data */}
-      <Script
+      {/* JSON-LD Structured Data: plain <script> so it is in the server HTML */}
+      <script
         id="organization-schema"
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationSchema) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(organizationSchema) }}
       />
 
       {/* Google Analytics */}

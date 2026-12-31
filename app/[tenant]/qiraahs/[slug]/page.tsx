@@ -42,15 +42,18 @@ export async function generateMetadata({
   const { tenant: tenantId, slug } = await params;
   const tenant = await loadTenantConfig(tenantId);
   if (!tenant || !isTenQiraahsTemplate(tenant.template)) {
-    return { title: 'Not Found' };
+    notFound();
   }
   const qiraah = await getQiraahBySlug(tenantId, slug, 'qiraahs/[slug]');
-  const title = qiraah ? `${qiraah.name} — المصاحف المرتلة` : 'القراءة';
+  if (!qiraah) {
+    notFound();
+  }
+  const title = `${qiraah.name} — المصاحف المرتلة`;
   return generateTenantMetadata(tenant, {
     title,
     description: tenant.template === 'qiraat' ? tenant.seo?.description || '' : '',
     // Canonical slug from the API, so alias slugs don't each claim to be canonical
-    path: `/qiraahs/${qiraah?.slug || slug}`,
+    path: `/qiraahs/${qiraah.slug || slug}`,
   });
 }
 
@@ -76,9 +79,10 @@ export default async function TahbeerQiraahPage({
   const riwayahs = qiraah.riwayahs ?? [];
   const allRecitations = await getRecordedMushafs(
     tenantId,
-    { qiraah_id: qiraah.id, page_size: 100 },
+    { qiraah_id: qiraah.id },
     basePath,
-    'qiraahs/[slug] page'
+    'qiraahs/[slug] page',
+    { throwOnError: true }
   );
 
   const recitationsByRiwayah = riwayahs.map((riwayah) =>

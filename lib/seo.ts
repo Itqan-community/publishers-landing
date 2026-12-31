@@ -12,6 +12,14 @@ export function resolveSiteOrigin(tenant: TenantConfig): string {
 }
 
 /**
+ * JSON-LD body for a `<script type="application/ld+json">` tag. `<` is escaped so API
+ * strings cannot close the script element.
+ */
+export function serializeJsonLd(data: unknown): string {
+  return JSON.stringify(data).replace(/</g, '\\u003c');
+}
+
+/**
  * Generate metadata for a tenant page
  */
 export function generateTenantMetadata(
