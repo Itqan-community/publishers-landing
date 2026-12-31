@@ -5,7 +5,7 @@ import { loadTenantConfig } from '@/lib/tenant-config';
 import { getBasePathFromHeaders } from '@/lib/tenant-resolver';
 import { PageLayout } from '@/components/layout/PageLayout';
 import { RecitationsPageContent } from '@/components/sections/RecitationsPageContent';
-import { getRecordedMushafs } from '@/lib/recorded-mushafs';
+import { getAllRecordedMushafs, getRecordedMushafs } from '@/lib/recorded-mushafs';
 import { getRiwayahs } from '@/lib/riwayahs';
 import { generateTenantMetadata } from '@/lib/seo';
 import { isTenQiraahsTemplate } from '@/lib/ten-qiraahs-template';
@@ -29,7 +29,7 @@ export async function generateMetadata({
   const tenant = await loadTenantConfig(tenantId);
 
   if (!tenant || isTenQiraahsTemplate(tenant.template)) {
-    return { title: 'Not Found' };
+    notFound();
   }
 
   return generateTenantMetadata(tenant, {
@@ -80,10 +80,12 @@ export default async function RecitationsListingPage({
   const riwayahIdParam = riwayahId != null ? String(riwayahId) : '';
 
   const [mushafs, riwayaOptions] = await Promise.all([
-    getRecordedMushafs(tenantId, {
-      search: search || undefined,
-      riwayah_id: riwayahId != null ? [riwayahId] : undefined,
-    }, basePath, 'recitations listing page'),
+    search || riwayahId != null
+      ? getRecordedMushafs(tenantId, {
+          search: search || undefined,
+          riwayah_id: riwayahId != null ? [riwayahId] : undefined,
+        }, basePath, 'recitations listing page')
+      : getAllRecordedMushafs(tenantId, basePath),
     getRiwayahs(tenantId, 'recitations listing page'),
   ]);
 

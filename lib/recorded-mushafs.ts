@@ -73,7 +73,9 @@ export async function getRecordedMushafs(
   tenantId: string,
   params?: GetRecordedMushafsParams,
   basePath?: string,
-  callerPage?: string
+  callerPage?: string,
+  /** Throw on API failure or a truncated list instead of returning what we have */
+  options?: { throwOnError?: boolean }
 ): Promise<RecordedMushaf[]> {
   const caller = callerPage ? ` (called from: ${callerPage})` : '';
   const pathPrefix = basePath !== undefined ? basePath : `/${tenantId}`;
@@ -90,7 +92,7 @@ export async function getRecordedMushafs(
       searchParams.set('qiraah_id', String(params.qiraah_id));
     }
     const page = params?.page ?? 1;
-    const pageSize = params?.page_size ?? 100;
+    const pageSize = params?.page_size ?? 1000; // backend maximum
     searchParams.set('page', String(page));
     searchParams.set('page_size', String(pageSize));
     const apiUrl = `${backendUrl}/recitations/?${searchParams.toString()}`;
@@ -110,6 +112,7 @@ export async function getRecordedMushafs(
 
     if (!response.ok) {
       console.error(`[getRecordedMushafs]${caller} API error: ${response.status} ${response.statusText}`);
+      if (options?.throwOnError) throw new Error(`API error ${response.status}: ${apiUrl}`);
       return [];
     }
 
@@ -117,6 +120,9 @@ export async function getRecordedMushafs(
     console.log(JSON.stringify({ api: 'getRecordedMushafs', url: apiUrl, calledFrom: callerPage ?? null, response: data }, null, 2));
     // One card per API result — no padding, no mock items, no duplication
     const results = Array.isArray(data.results) ? data.results : [];
+    if (options?.throwOnError && params?.page == null && data.count > results.length) {
+      throw new Error(`Truncated list (${results.length} of ${data.count}): ${apiUrl}`);
+    }
     const OUTLINE_PALETTE = ['#2563eb', '#059669', '#7c3aed', '#dc2626', '#db2777'];
 
     return results.map((recitation, i): RecordedMushaf => {
@@ -224,18 +230,31 @@ export async function getRecordedMushafs(
         console.error(`[getRecordedMushafs]${caller} Unknown error fetching from ${apiUrl}:`, error);
       }
     }
+    if (options?.throwOnError) throw error;
     return [];
   }
 }
 
 /**
+ * The full, unfiltered list; throws when the API failed. Shared per request (cache()) by the
+ * listing layout, which must know about an outage before the 200 is sent, and its page.
+ */
+export const getAllRecordedMushafs = cache((tenantId: string, basePath: string) =>
+  getRecordedMushafs(tenantId, {}, basePath, 'recitations listing', { throwOnError: true })
+);
+
+/**
  * Get a single recitation by ID.
+ * Returns null only when the API answered and has no such recitation; throws when the API
+ * failed, so an outage is a 5xx and never a 404 (which would deindex real pages).
  * @param tenantId - Tenant ID for backend URL (uses default tenant if omitted).
  */
 export const getRecitationById = cache(async (
   recitationId: string | number,
   tenantId?: string
 ): Promise<RecitationApiResponse | null> => {
+  // Ids are numeric; the API answers 400 to anything else, which is a missing page, not an outage
+  if (!/^\d+$/.test(String(recitationId))) return null;
   try {
     const backendUrl = await getBackendUrl(tenantId);
     const tenantDomain = await getTenantDomain(tenantId || 'default');
@@ -260,8 +279,7 @@ export const getRecitationById = cache(async (
       clearTimeout(timeoutId);
 
       if (!response.ok) {
-        console.error(`[getRecitationById] API error: ${response.status} ${response.statusText}`);
-        return null;
+        throw new Error(`API error ${response.status} ${response.statusText}: ${apiUrl}`);
       }
 
       const responseData = await response.json();
@@ -301,8 +319,7 @@ export const getRecitationById = cache(async (
       clearTimeout(timeoutId);
       
       if (fetchError instanceof Error && fetchError.name === 'AbortError') {
-        console.error(`[getRecitationById] Request timeout for ${apiUrl}`);
-        return null;
+        throw new Error(`API request timeout: ${apiUrl}`);
       }
       throw fetchError;
     }
@@ -312,7 +329,7 @@ export const getRecitationById = cache(async (
     } else {
       console.error(`[getRecitationById] Unknown error:`, error);
     }
-    return null;
+    throw error;
   }
 });
 

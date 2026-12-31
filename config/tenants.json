@@ -441,7 +441,6 @@
       "footer": {
         "description": "المركز السعودي للتلاوات القرآنية هو منصة إسلامية رائدة تهدف إلى نشر كتاب الله الكريم بأفضل التسجيلات الصوتية",
         "tagline": "للتلاوات القرآنية والأحاديث النبوية",
-        "contact": { "email": "hello@Saudi.sa", "phone": "05632222222" },
         "links": [
           {
             "label": "عنا",
@@ -460,9 +459,9 @@
           }
         ],
         "social": [
-          { "platform": "twitter", "url": "https://twitter.com/saudicenter", "icon": "twitter" },
-          { "platform": "instagram", "url": "https://instagram.com/saudicenter", "icon": "instagram" },
-          { "platform": "tiktok", "url": "https://tiktok.com/@saudicenter", "icon": "tiktok" }
+          { "platform": "twitter", "url": "https://x.com/SaudiQHC", "icon": "twitter" },
+          { "platform": "youtube", "url": "https://www.youtube.com/@SaudiQHC", "icon": "youtube" },
+          { "platform": "facebook", "url": "https://www.facebook.com/SaudiQHC", "icon": "facebook" }
         ],
         "copyright": "© جميع الحقوق محفوظة ١٤٤٧."
       }
@@ -555,7 +554,6 @@
       "footer": {
         "description": "منصة تحبير للقراءات العشر ورواتها — مشروع تسجيل القرآن الكريم كاملاً بالقراءات العشر والروايات العشرين.",
         "tagline": "للتلاوات القرآنية والأحاديث النبوية",
-        "contact": { "email": "placeholder@tahbeer.com", "phone": "+966XXXXXXXXX" },
         "links": [
           {
             "label": "عنا",
@@ -676,7 +674,6 @@
       "footer": {
         "description": "موقع قراءات القرآن — منصة للاستماع إلى تسجيلات القرآن الكريم بالقراءات العشر الكبرى والصغرى بصوت الشيخ الدكتور مفتاح السلطني.",
         "tagline": "للقراءات العشر والتلاوات القرآنية",
-        "contact": { "email": "placeholder@qiraat.example.com", "phone": "+966XXXXXXXXX" },
         "links": [
           {
             "label": "عنا",

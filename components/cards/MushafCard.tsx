@@ -50,7 +50,7 @@ export const MushafCard: React.FC<MushafCardProps> = ({ mushaf }) => {
         {/* CTA button */}
         <div className="mt-auto pt-3">
           <Button variant="outline" size="sm" asChild className="w-full mushaf-card-listen-btn">
-            <Link href={href}>استمع</Link>
+            <Link href={href} prefetch={false}>استمع</Link>
           </Button>
         </div>
       </div>

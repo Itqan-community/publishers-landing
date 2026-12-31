@@ -59,7 +59,9 @@ interface PagedRiwayahOut {
  */
 export const getQiraahs = cache(async (
   tenantId: string,
-  callerPage?: string
+  callerPage?: string,
+  /** Throw on API failure instead of returning [] (sitemap: a partial list must not look complete) */
+  throwOnError?: boolean
 ): Promise<QiraahApiItem[]> => {
   const caller = callerPage ? ` (called from: ${callerPage})` : '';
   try {
@@ -82,6 +84,7 @@ export const getQiraahs = cache(async (
 
       if (!qiraahsRes.ok) {
         console.error(`[getQiraahs]${caller} Qiraahs API error: ${qiraahsRes.status} ${qiraahsRes.statusText}`);
+        if (throwOnError) throw new Error(`API error ${qiraahsRes.status}: ${qiraahsUrl}`);
         return [];
       }
 
@@ -104,6 +107,7 @@ export const getQiraahs = cache(async (
     }
   } catch (e) {
     console.error('[getQiraahs] Failed to fetch qiraahs:', e);
+    if (throwOnError) throw e;
     return [];
   }
 });
@@ -111,7 +115,8 @@ export const getQiraahs = cache(async (
 /**
  * Fetches a single qiraah by slug (GET /qiraahs/?slug=...).
  * If the API does not return riwayahs, fetches GET /riwayahs/?qiraah_id=... and merges.
- * Returns null when not found or on error.
+ * Returns null only when the API answered with no match; throws when the API failed, so an
+ * outage is a 5xx and never a 404.
  * @param callerPage Optional label for console logs (e.g. "qiraahs/[slug] page")
  */
 export const getQiraahBySlug = cache(async (
@@ -138,8 +143,7 @@ export const getQiraahBySlug = cache(async (
       clearTimeout(timeoutId);
 
       if (!qiraahsRes.ok) {
-        console.error(`[getQiraahBySlug]${caller} Qiraahs API error: ${qiraahsRes.status} ${qiraahsRes.statusText}`);
-        return null;
+        throw new Error(`API error ${qiraahsRes.status} ${qiraahsRes.statusText}: ${qiraahsUrl}`);
       }
 
       const qiraahsData: PagedQiraahOut = await qiraahsRes.json();
@@ -180,6 +184,6 @@ export const getQiraahBySlug = cache(async (
     }
   } catch (e) {
     console.error('[getQiraahBySlug] Failed to fetch qiraah by slug:', e);
-    return null;
+    throw e;
   }
 });

@@ -23,19 +23,13 @@ export async function generateMetadata(): Promise<Metadata> {
   const tenantId = getTenantFromHeaders(headersList);
 
   if (!tenantId) {
-    return {
-      title: 'Welcome',
-      description: 'Multi-tenant landing platform',
-    };
+    return {};
   }
 
   const tenant = await loadTenantConfig(tenantId);
 
   if (!tenant) {
-    return {
-      title: 'Not Found',
-      description: 'Tenant not found',
-    };
+    return {};
   }
 
   const pageTitle = tenant.seo?.title ?? tenant.name;

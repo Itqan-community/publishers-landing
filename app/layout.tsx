@@ -23,8 +23,8 @@ const kufam = Kufam({
 });
 
 export const metadata: Metadata = {
-  title: "Multi-Tenant Landing Platform",
-  description: "Dynamic multi-tenant landing pages for publishers",
+  title: "تلاوات القرآن الكريم",
+  description: "استمع إلى تلاوات القرآن الكريم",
 };
 
 export default function RootLayout({

@@ -1,7 +1,6 @@
 import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { Metadata } from 'next';
-import Script from 'next/script';
 import { loadTenantConfig } from '@/lib/tenant-config';
 import { getBasePathFromHeaders } from '@/lib/tenant-resolver';
 import { PageLayout } from '@/components/layout/PageLayout';
@@ -19,7 +18,12 @@ import {
 import { getBackendUrl } from '@/lib/backend-url';
 import { resolveImageUrl } from '@/lib/utils';
 import { AvatarImage } from '@/components/ui/AvatarImage';
-import { generateTenantMetadata, generateBreadcrumbSchema, resolveSiteOrigin } from '@/lib/seo';
+import {
+  generateTenantMetadata,
+  generateBreadcrumbSchema,
+  resolveSiteOrigin,
+  serializeJsonLd,
+} from '@/lib/seo';
 import { isTenQiraahsTemplate } from '@/lib/ten-qiraahs-template';
 import Link from 'next/link';
 
@@ -35,13 +39,13 @@ export async function generateMetadata({
   const tenant = await loadTenantConfig(tenantId);
 
   if (!tenant) {
-    return { title: 'Not Found' };
+    notFound();
   }
 
   const recitation = await getRecitationById(recitationId, tenantId);
 
   if (!recitation) {
-    return { title: 'Not Found' };
+    notFound();
   }
 
   // Build descriptive title: "Recitation Name - Reciter Name"
@@ -178,10 +182,10 @@ export default async function RecitationDetailsPage({
   return (
     <>
       {/* Breadcrumb Structured Data for SEO */}
-      <Script
+      <script
         id="breadcrumb-schema"
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbSchema) }}
       />
 
       <PageLayout tenant={tenant}>
