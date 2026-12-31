@@ -1,4 +1,5 @@
 import { cache } from 'react';
+import { cachedJson, HOME_CACHE_SECONDS } from '@/lib/api-cache';
 import { getBackendUrl } from '@/lib/backend-url';
 import { getApiHeaders, resolveImageUrl } from '@/lib/utils';
 import { getTenantDomain } from '@/lib/tenant-domain';
@@ -34,13 +35,11 @@ export function enrichRecitersWithTrackImages(
  */
 export async function getReciterImageMapFromMushafs(
   tenantId: string,
-  mushafs: Array<{ id: string; reciter?: { id: string; name: string } }>,
-  maxRecitations = 15
+  mushafs: Array<{ id: string; reciter?: { id: string; name: string } }>
 ): Promise<Map<string, string>> {
   const map = new Map<string, string>();
-  const toFetch = mushafs.slice(0, maxRecitations);
   const results = await Promise.all(
-    toFetch.map((m) => getReciterImageFromRecitation(m.id, tenantId))
+    mushafs.map((m) => getReciterImageFromRecitation(m.id, tenantId))
   );
   for (const r of results) {
     if (r?.image) {
@@ -100,53 +99,30 @@ export const getReciters = cache(async (
   try {
     const backendUrl = await getBackendUrl(tenantId);
     const tenantDomain = await getTenantDomain(tenantId);
-    const apiUrl = `${backendUrl}/reciters`;
+    const apiUrl = `${backendUrl}/reciters/?page_size=1000`; // backend maximum
     
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
-    
-    try {
-      const response = await fetch(apiUrl, {
-        method: 'GET',
-        headers: getApiHeaders(tenantDomain),
-        signal: controller.signal,
-        cache: 'no-store',
-      });
-      
-      clearTimeout(timeoutId);
+    const data = await cachedJson<PaginatedResponse<ReciterApiResponse>>(
+      apiUrl,
+      getApiHeaders(tenantDomain),
+      HOME_CACHE_SECONDS
+    );
+    const backendUrlForImages = await getBackendUrl(tenantId);
 
-      if (!response.ok) {
-        console.error(`[getReciters] API error: ${response.status} ${response.statusText}`);
-        return [];
-      }
-
-      const data: PaginatedResponse<ReciterApiResponse> = await response.json();
-      const backendUrlForImages = await getBackendUrl(tenantId);
-
-      // Map API response to ReciterCardProps; use image from API only (no mock paths)
-      return data.results.map((reciter): ReciterCardProps => {
-        const image =
-          resolveImageUrl(reciter.image_url ?? reciter.image ?? reciter.avatar, backendUrlForImages) ?? '';
-        return {
-          id: String(reciter.id),
-          name: reciter.name,
-          title: 'قارئ وإمام',
-          bio: `${reciter.name}، قارئ متميز سجل ${reciter.recitations_count} تلاوات في المركز.`,
-          image,
-          publisher: 'موقع دار الإسلام', // Default, could come from API
-          publisherUrl: 'https://example.com', // Default, could come from API
-          href: `${pathPrefix}/reciters/${reciter.id}`,
-        };
-      });
-    } catch (fetchError) {
-      clearTimeout(timeoutId);
-      
-      if (fetchError instanceof Error && fetchError.name === 'AbortError') {
-        console.error(`[getReciters] Request timeout for ${apiUrl}`);
-        throw new Error(`API request timeout: ${apiUrl}`);
-      }
-      throw fetchError;
-    }
+    // Map API response to ReciterCardProps; use image from API only (no mock paths)
+    return data.results.map((reciter): ReciterCardProps => {
+      const image =
+        resolveImageUrl(reciter.image_url ?? reciter.image ?? reciter.avatar, backendUrlForImages) ?? '';
+      return {
+        id: String(reciter.id),
+        name: reciter.name,
+        title: 'قارئ وإمام',
+        bio: `${reciter.name}، قارئ متميز سجل ${reciter.recitations_count} تلاوات في المركز.`,
+        image,
+        publisher: 'موقع دار الإسلام', // Default, could come from API
+        publisherUrl: 'https://example.com', // Default, could come from API
+        href: `${pathPrefix}/reciters/${reciter.id}`,
+      };
+    });
   } catch (error) {
     const backendUrl = await getBackendUrl(tenantId);
     const apiUrl = `${backendUrl}/reciters/`;

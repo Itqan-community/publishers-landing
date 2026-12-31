@@ -18,6 +18,7 @@ import { SponsorsSection } from '@/components/sections/SponsorsSection';
 import { ReciterCardProps } from '@/components/cards/ReciterCard';
 import { RecitationItem } from '@/components/audio/AudioPlayer';
 import { SponsorItem } from '@/components/sections/SponsorsSection';
+import { HOME_CACHE_SECONDS } from '@/lib/api-cache';
 import { getDeployEnv, getBackendUrl } from '@/lib/backend-url';
 import { getRecordedMushafs } from '@/lib/recorded-mushafs';
 import { getReciters, getReciterImageMapFromMushafs, enrichRecitersWithImageMap } from '@/lib/reciters';
@@ -35,12 +36,13 @@ export async function SaudiCenterTemplate({ tenant, basePath = '' }: SaudiCenter
   // Always use SSR - X-Tenant authentication is now in place
   const [rawReciters, mushafs] = await Promise.all([
     getReciters(tenant.id, prefix),
-    getRecordedMushafs(tenant.id, {}, prefix, 'SaudiCenterTemplate (home)'),
+    getRecordedMushafs(tenant.id, {}, prefix, 'SaudiCenterTemplate (home)', {
+      cacheSeconds: HOME_CACHE_SECONDS,
+    }),
   ]);
 
-  const firstRecitationId = mushafs[0]?.id;
   const [recitations, reciterImageMap] = await Promise.all([
-    firstRecitationId ? getFeaturedRecitationTracks(tenant.id, 5, firstRecitationId) : Promise.resolve([]),
+    mushafs[0] ? getFeaturedRecitationTracks(tenant.id, 5, mushafs[0]) : Promise.resolve([]),
     getReciterImageMapFromMushafs(tenant.id, mushafs),
   ]);
 

@@ -13,9 +13,9 @@
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "cf:deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
-    "test:seo": "node --test tests/seo/html-checks.test.mjs tests/seo/isolation.test.mjs",
-    "test:seo:unit": "node --test tests/seo/html-checks.test.mjs",
-    "test:seo:outage": "node --test tests/seo/outage.test.mjs"
+    "test:seo": "node --test tests/seo/html-checks.test.mjs tests/seo/api-cache.test.mjs tests/seo/isolation.test.mjs",
+    "test:seo:unit": "node --test tests/seo/html-checks.test.mjs tests/seo/api-cache.test.mjs",
+    "test:seo:outage": "node --test tests/seo/outage.test.mjs tests/seo/home-cache.test.mjs"
   },
   "dependencies": {
     "@radix-ui/react-slot": "^1.2.4",

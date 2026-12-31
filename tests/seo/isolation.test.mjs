@@ -136,6 +136,8 @@ for (const tenant of TENANTS) {
           assert.ok(path, `sitemap has no ${kind} URL`);
           const response = await get(tenant.host, path, { 'user-agent': userAgent });
           assert.deepEqual(checkPage(response, tenant, path), []);
+          const title = titleOf(response.body);
+          assert.ok(title.includes(tenant.titleIncludes), `title does not name the site: "${title}"`);
         });
       }
     }

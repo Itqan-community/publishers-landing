@@ -364,6 +364,7 @@
   "saudi-center": {
     "id": "saudi-center",
     "name": "المركز السعودي للتلاوات القرآنية والأحاديث النبوية",
+    "shortName": "المركز السعودي للتلاوات القرآنية",
     "domain": "https://saudi-recitation-center.netlify.app",
     "canonicalDomain": "https://qhc.itqan.dev",
     "domains": [

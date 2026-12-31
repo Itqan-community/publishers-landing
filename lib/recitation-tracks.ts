@@ -1,9 +1,9 @@
 import { cache } from 'react';
+import { cachedJson, HOME_CACHE_SECONDS, PHOTO_CACHE_SECONDS } from '@/lib/api-cache';
 import { getBackendUrl } from '@/lib/backend-url';
 import { getApiHeaders, resolveImageUrl } from '@/lib/utils';
 import { getTenantDomain } from '@/lib/tenant-domain';
 import type { RecitationItem } from '@/components/audio/AudioPlayer';
-import { getRecitationById } from '@/lib/recorded-mushafs';
 import { RecitationQualityNotFoundError } from '@/lib/recitation-qualities';
 
 /**
@@ -110,57 +110,63 @@ function normalizeAudioUrl(audioUrl: string | undefined, baseUrl?: string): stri
   return trimmed;
 }
 
-/**
- * Server-side data accessor for Featured Recitation Tracks.
- * Fetches tracks for a given recitation (e.g. first from recorded mushafs list so it works across envs).
- *
- * @param tenantId - Tenant ID
- * @param limit - Max number of tracks to return (default 5)
- * @param recitationId - Recitation/mushaf ID to feature (e.g. first from getRecordedMushafs). If omitted, returns [].
- */
-export const getFeaturedRecitationTracks = cache(async (
-  tenantId: string,
-  limit: number = 5,
-  recitationId?: string | number
-): Promise<RecitationItem[]> => {
-  if (recitationId == null || recitationId === '') {
-    return [];
-  }
-  try {
-    const recitation = await getRecitationById(recitationId, tenantId);
+function mapTracks(
+  results: RecitationTrackByAssetApiResponse[],
+  reciterName?: string,
+  reciterImage?: string,
+  qualitySlug?: string
+): RecitationItem[] {
+  // Extract reciter image from the first track if not provided via parameter
+  const trackReciterImage = results[0]?.reciter?.image_url || '';
+  const effectiveReciterImage = reciterImage || trackReciterImage;
+  const effectiveReciterName = reciterName || results[0]?.reciter?.name || 'غير معروف';
+  const idPrefix = qualitySlug || 'default';
+
+  return results.map((track): RecitationItem => {
+    const title = track.surah_number 
+      ? `${track.surah_number}. ${track.surah_name}`
+      : track.surah_name || 'سورة';
     
-    if (!recitation) {
-      console.warn('[getFeaturedRecitationTracks] Recitation not found for id:', recitationId);
-      return [];
-    }
+    const surahInfo = track.ayahs_count 
+      ? `${track.ayahs_count} آية • ${track.revelation_place === 'Makkah' ? 'مكية' : 'مدنية'}`
+      : undefined;
 
-    // Get reciter information
-    const reciterName = recitation.reciter?.name || 'غير معروف';
-    const reciterImage =
-      resolveImageUrl(
-        recitation.reciter?.image_url ?? recitation.reciter?.image ?? recitation.reciter?.avatar,
-        await getBackendUrl(tenantId)
-      ) ?? '';
+    const audioUrl = track.audio_url || '';
 
-    // Fetch tracks for this recitation using its ID
-    const tracks = await getRecitationTracksByAssetId(
-      recitation.id,
-      reciterName,
-      reciterImage,
-      tenantId
+    return {
+      id: `track-${idPrefix}-${track.surah_number}`,
+      title,
+      reciterName: effectiveReciterName,
+      duration: formatDuration(track.duration_ms),
+      audioUrl,
+      image: track.reciter?.image_url || effectiveReciterImage,
+      surahInfo,
+    };
+  });
+}
+
+/**
+ * First tracks of a recitation, for the home page. Returns [] when the API fails.
+ * Takes the recitation the caller already loaded, so the home page doesn't fetch it again.
+ */
+export async function getFeaturedRecitationTracks(
+  tenantId: string,
+  limit: number,
+  recitation: { id: string; reciter: { name: string; avatarImage?: string } }
+): Promise<RecitationItem[]> {
+  try {
+    const backendUrl = await getBackendUrl(tenantId);
+    const data = await cachedJson<PaginatedResponse<RecitationTrackByAssetApiResponse>>(
+      `${backendUrl}/recitation-tracks/${recitation.id}/?page_size=${limit}`,
+      getApiHeaders(await getTenantDomain(tenantId)),
+      HOME_CACHE_SECONDS
     );
-
-    // Limit the number of tracks if specified
-    if (limit > 0 && tracks.length > limit) {
-      return tracks.slice(0, limit);
-    }
-
-    return tracks;
+    return mapTracks(data.results, recitation.reciter.name, recitation.reciter.avatarImage);
   } catch (error) {
     console.error('[getFeaturedRecitationTracks] Error fetching tracks:', error);
     return [];
   }
-});
+}
 
 /**
  * Fetches reciter image from a recitation's tracks (page_size=1 for minimal payload).
@@ -176,14 +182,11 @@ export const getReciterImageFromRecitation = cache(async (
     const assetIdStr = String(assetId);
     const apiUrl = `${backendUrl}/recitation-tracks/${assetIdStr}/?page_size=1`;
 
-    const response = await fetch(apiUrl, {
-      method: 'GET',
-      headers: getApiHeaders(tenantDomain),
-      cache: 'no-store',
-    });
-
-    if (!response.ok) return null;
-    const data: PaginatedResponse<RecitationTrackByAssetApiResponse> = await response.json();
+    const data = await cachedJson<PaginatedResponse<RecitationTrackByAssetApiResponse>>(
+      apiUrl,
+      getApiHeaders(tenantDomain),
+      PHOTO_CACHE_SECONDS
+    );
     const first = data.results?.[0];
     if (!first?.reciter) return null;
 
@@ -258,33 +261,7 @@ export const getRecitationTracksByAssetId = cache(async (
 
       const data: PaginatedResponse<RecitationTrackByAssetApiResponse> = await response.json();
 
-      // Extract reciter image from the first track if not provided via parameter
-      const trackReciterImage = data.results[0]?.reciter?.image_url || '';
-      const effectiveReciterImage = reciterImage || trackReciterImage;
-      const effectiveReciterName = reciterName || data.results[0]?.reciter?.name || 'غير معروف';
-      const idPrefix = qualitySlug || 'default';
-
-      return data.results.map((track): RecitationItem => {
-        const title = track.surah_number 
-          ? `${track.surah_number}. ${track.surah_name}`
-          : track.surah_name || 'سورة';
-        
-        const surahInfo = track.ayahs_count 
-          ? `${track.ayahs_count} آية • ${track.revelation_place === 'Makkah' ? 'مكية' : 'مدنية'}`
-          : undefined;
-
-        const audioUrl = track.audio_url || '';
-
-        return {
-          id: `track-${idPrefix}-${track.surah_number}`,
-          title,
-          reciterName: effectiveReciterName,
-          duration: formatDuration(track.duration_ms),
-          audioUrl,
-          image: track.reciter?.image_url || effectiveReciterImage,
-          surahInfo,
-        };
-      });
+      return mapTracks(data.results, reciterName, reciterImage, qualitySlug);
     } catch (fetchError) {
       clearTimeout(timeoutId);
 
